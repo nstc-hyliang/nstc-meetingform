@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NSTC拜會申請表單(駐組) | 科技感預約系統</title>
+  <!-- 載入 Inter 與 Noto Sans TC 字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React 18 & Babel Standalone -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    /* 自訂淺色科技感視覺效果與背景層（NSTC 國科會淺色科技藍／青藍調性） */
+    body {
+      font-family: "Inter", "Noto Sans TC", sans-serif;
+      background-color: #f3f7fc;
+      color: #0f2544;
+      overflow-x: hidden;
+    }
+
+    .tech-grid {
+      background-image:
+        linear-gradient(rgba(30, 86, 160, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(30, 86, 160, 0.06) 1px, transparent 1px);
+      background-size: 42px 42px;
+    }
+
+    .scanline {
+      background: linear-gradient(
+        to bottom,
+        transparent 0%,
+        rgba(14, 116, 144, 0.025) 50%,
+        transparent 100%
+      );
+      background-size: 100% 8px;
+    }
+
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow:
+        0 0 0 1px rgba(30, 86, 160, 0.18),
+        0 20px 55px rgba(15, 37, 68, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+
+    .tech-input {
+      background: rgba(248, 251, 255, 0.88);
+      border: 1px solid rgba(30, 86, 160, 0.22);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+    }
+
+    .tech-input:focus {
+      outline: none;
+      border-color: #0284c7;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15), 0 0 14px rgba(13, 148, 136, 0.1);
+    }
+  </style>
+</head>
+<body class="min-h-screen relative">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // 最新 Google Forms 提交端點（1FAIpQLSe7kTH68DLnusSvuMvmPTDTkPpP4Er-Z1Dwc8EiOrKThdaa2g）
+    const FORM_RESPONSE_URL =
+      "https://docs.google.com/forms/u/0/d/e/1FAIpQLSe7kTH68DLnusSvuMvmPTDTkPpP4Er-Z1Dwc8EiOrKThdaa2g/formResponse";
+
+    // 原生表單檢視連結
+    const VIEWFORM_URL =
+      "https://docs.google.com/forms/d/e/1FAIpQLSe7kTH68DLnusSvuMvmPTDTkPpP4Er-Z1Dwc8EiOrKThdaa2g/viewform";
+
+    // 最新欄位對應表（由最新 FB_PUBLIC_LOAD_DATA_ 萃取）
+    const ENTRY_MAP = {
+      visitors: "entry.1447204065",       // 訪賓單位及人員（請填寫公司／機構／個人名稱）
+      contactEmail: "entry.173388065",    // 訪賓聯絡窗口電子郵件
+      level: "entry.440811008",           // 想拜會的層級
+      meetingTime: "entry.2061618386",    // 希望預約的會議時間
+      agenda: "entry.1213844538",         // 拜會目的及欲討論議題
+      extraInfo: "entry.2109988390",      // 其他補充資訊 ／補充說明
+      evaluation: "entry.795827649"      // 駐組評估意見
+    };
+    // Google Drive 背景圖候選網址（來源：https://drive.google.com/file/d/1nZd7iKdFHTuW8WE6_mE4NxTuQWid_oVn/view?usp=drive_link）
+    const DRIVE_FILE_ID = "1nZd7iKdFHTuW8WE6_mE4NxTuQWid_oVn";
+    const BG_CANDIDATES = [
+      `https://lh3.googleusercontent.com/d/${DRIVE_FILE_ID}=w2560`,
+      `https://drive.google.com/thumbnail?id=${DRIVE_FILE_ID}&sz=w2560`,
+      `https://drive.google.com/uc?export=view&id=${DRIVE_FILE_ID}`,
+      `https://docs.google.com/uc?export=download&id=${DRIVE_FILE_ID}`
+    ];
+
+    const INITIAL_VALUES = {
+      emailAddress: "",
+      visitors: "",
+      contactEmail: "",
+      level: "",
+      meetingTime: "",
+      agenda: "",
+      extraInfo: "",
+      evaluation: "",
+      sendCopy: false
+    };
+
+    // 背景圖層元件（含逾時與候選網址容錯）
+    function BackgroundLayer() {
+      const [bgIndex, setBgIndex] = useState(0);
+      const [bgLoaded, setBgLoaded] = useState(false);
+
+      useEffect(() => {
+        let cancelled = false;
+        if (bgIndex >= BG_CANDIDATES.length) return;
+
+        const img = new Image();
+        img.referrerPolicy = "no-referrer";
+
+        const timer = setTimeout(() => {
+          if (!cancelled && !bgLoaded && bgIndex + 1 < BG_CANDIDATES.length) {
+            setBgIndex((prev) => prev + 1);
+          }
+        }, 4500);
+
+        img.onload = () => {
+          clearTimeout(timer);
+          if (!cancelled) setBgLoaded(true);
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          if (!cancelled && bgIndex + 1 < BG_CANDIDATES.length) {
+            setBgIndex((prev) => prev + 1);
+          }
+        };
+        img.src = BG_CANDIDATES[bgIndex];
+
+        return () => {
+          cancelled = true;
+          clearTimeout(timer);
+        };
+      }, [bgIndex, bgLoaded]);
+
+      return (
+        <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+          <div
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat scale-105 transition-opacity duration-700"
+            style={{
+              backgroundImage: bgLoaded ? `url("${BG_CANDIDATES[bgIndex]}")` : "none",
+              opacity: bgLoaded ? 0.85 : 0
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(circle at 16% 12%, rgba(2, 132, 199, 0.08), transparent 46%), radial-gradient(circle at 86% 16%, rgba(13, 148, 136, 0.07), transparent 46%), linear-gradient(180deg, rgba(244, 248, 253, 0.34) 0%, rgba(235, 243, 251, 0.48) 100%)"
+            }}
+          />
+          <div className="absolute inset-0 tech-grid" />
+          <div className="absolute inset-0 scanline" />
+        </div>
+      );
+    }
+
+    function App() {
+      const [form, setForm] = useState(INITIAL_VALUES);
+      const [submitting, setSubmitting] = useState(false);
+      const [feedback, setFeedback] = useState(null);
+      const [copied, setCopied] = useState(false);
+
+      const requiredKeys = [
+        "emailAddress",
+        "visitors",
+        "contactEmail",
+        "level",
+        "meetingTime",
+        "agenda",
+        "extraInfo",
+        "evaluation"
+      ];
+
+      const progress = useMemo(() => {
+        const completed = requiredKeys.filter((k) => String(form[k] || "").trim().length > 0).length;
+        return Math.round((completed / requiredKeys.length) * 100);
+      }, [form]);
+
+      const updateField = (key) => (e) => {
+        const value = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+        setForm((prev) => ({ ...prev, [key]: value }));
+      };
+
+      const handleReset = () => {
+        setForm(INITIAL_VALUES);
+        setFeedback(null);
+      };
+
+      const buildPayload = () => {
+        const params = new URLSearchParams();
+        params.append("emailAddress", form.emailAddress.trim());
+        params.append(ENTRY_MAP.visitors, form.visitors.trim());
+        params.append(ENTRY_MAP.contactEmail, form.contactEmail.trim());
+        params.append(ENTRY_MAP.level, form.level.trim());
+        params.append(ENTRY_MAP.meetingTime, form.meetingTime.trim());
+        params.append(ENTRY_MAP.agenda, form.agenda.trim());
+        params.append(ENTRY_MAP.extraInfo, form.extraInfo.trim());
+        params.append(ENTRY_MAP.evaluation, form.evaluation.trim());
+
+        if (form.sendCopy) {
+          params.append("emailReceipt", "true");
+        }
+
+        // 保留最新表單隱藏欄位參數
+        params.append("fvv", "1");
+        params.append("pageHistory", "0");
+        params.append("fbzx", "-8291092126866942761");
+        params.append("submissionTimestamp", "-1");
+        return params;
+      };
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setFeedback(null);
+        setSubmitting(true);
+
+        try {
+          const payload = buildPayload();
+
+          // 使用 fetch + no-cors 送出至最新 Google Forms formResponse
+          await fetch(FORM_RESPONSE_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+            },
+            body: payload.toString()
+          });
+
+          setFeedback({
+            type: "success",
+            title: "TRANSMISSION COMPLETE｜申請已送出",
+            message:
+              "資料已送出至最新 Google 表單端點（1FAIpQLSe7kTH68DLnusSvuMvmPTDTkPpP4Er-Z1Dwc8EiOrKThdaa2g）。若原表單啟用組織登入或信箱驗證，請至 Google 表單回覆頁核對；若未寫入，可使用下方「開啟原生 Google 表單」提交。"
+          });
+        } catch (error) {
+          setFeedback({
+            type: "error",
+            title: "TRANSMISSION ERROR｜送出失敗",
+            message:
+              "網路或瀏覽器限制導致無法完成背景送出，請檢查連線狀態或改用原生 Google 表單提交。"
+          });
+        } finally {
+          setSubmitting(false);
+        }
+      };
+
+      const handleCopySummary = () => {
+        const text = [
+          "【NSTC 拜會申請摘要】",
+          `駐組申請人電子郵件：${form.emailAddress}`,
+          `訪賓單位及人員：${form.visitors}`,
+          `訪賓聯絡窗口電子郵件：${form.contactEmail}`,
+          `想拜會的層級：${form.level}`,
+          `希望預約的會議時間：${form.meetingTime}`,
+          `拜會目的及欲討論議題：${form.agenda}`,
+          `其他補充資訊 ／補充說明：${form.extraInfo}`,
+          `駐組評估意見：${form.evaluation}`
+        ].join("\n");
+
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand("copy");
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } finally {
+          document.body.removeChild(textarea);
+        }
+      };
+
+      return (
+        <>
+          <BackgroundLayer />
+
+          <main className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+            <section className="glass-panel rounded-2xl overflow-hidden">
+              <div className="h-1.5 w-full bg-gradient-to-r from-blue-700 via-sky-500 to-amber-400" />
+
+              <header className="px-6 sm:px-10 pt-7 pb-6 border-b border-slate-200/90 bg-gradient-to-br from-blue-50/90 via-white/70 to-teal-50/80">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold tracking-widest uppercase text-blue-900 bg-blue-100/85 border border-blue-200">
+                    <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
+                    NSTC Meeting Dispatch
+                  </span>
+                  <span className="text-xs font-mono text-slate-600">
+                    ORG: 國家科學及技術委員會
+                  </span>
+                </div>
+
+                <h1 className="text-2xl sm:text-4xl font-bold tracking-wide text-slate-900">
+                  NSTC拜會申請表單
+                </h1>
+                <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
+                  請填寫此表單，以申請安排會議。已同步最新 Google 表單欄位與 <code className="text-teal-700 font-semibold">entry</code> 編號對應。
+                </p>
+
+                <div className="mt-5">
+                  <div className="flex items-center justify-between text-xs text-slate-600 mb-1.5">
+                    <span>必填完成度（* 表示必填問題）</span>
+                    <span className="font-mono text-blue-700 font-semibold">{progress}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200/90 border border-slate-300/70 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-blue-700 via-sky-500 to-amber-400 transition-all duration-300"
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+                </div>
+              </header>
+
+              <form onSubmit={handleSubmit} className="px-6 sm:px-10 py-7 space-y-6">
+                {/* 1. 駐組申請人電子郵件 */}
+                <div className="space-y-2">
+                  <label htmlFor="emailAddress" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                    <span>
+                      駐組申請人電子郵件（Record my email address）<span className="text-amber-600 ml-1">*</span>
+                    </span>
+                    <span className="hidden sm:inline font-mono text-[11px] text-slate-500">emailAddress</span>
+                  </label>
+                  <input
+                    id="emailAddress"
+                    type="email"
+                    required
+                    placeholder="駐組申請人電子郵件"
+                    value={form.emailAddress}
+                    onChange={updateField("emailAddress")}
+                    className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400"
+                  />
+                </div>
+
+                {/* 2. 訪賓單位及人員 */}
+                <div className="space-y-2">
+                  <label htmlFor="visitors" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                    <span>
+                      訪賓單位及人員（請填寫公司／機構／個人名稱）<span className="text-amber-600 ml-1">*</span>
+                    </span>
+                    <span className="hidden sm:inline font-mono text-[11px] text-slate-500">{ENTRY_MAP.visitors}</span>
+                  </label>
+                  <input
+                    id="visitors"
+                    type="text"
+                    required
+                    placeholder="請輸入公司、機構或個人名稱與人員"
+                    value={form.visitors}
+                    onChange={updateField("visitors")}
+                    className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400"
+                  />
+                </div>
+
+                {/* 兩欄式：訪賓聯絡窗口電子郵件 + 想拜會的層級 */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="space-y-2">
+                    <label htmlFor="contactEmail" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                      <span>
+                        訪賓聯絡窗口電子郵件<span className="text-amber-600 ml-1">*</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500">{ENTRY_MAP.contactEmail}</span>
+                    </label>
+                    <input
+                      id="contactEmail"
+                      type="email"
+                      required
+                      placeholder="contact@domain.com"
+                      value={form.contactEmail}
+                      onChange={updateField("contactEmail")}
+                      className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="level" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                      <span>
+                        想拜會的層級<span className="text-amber-600 ml-1">*</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500">{ENTRY_MAP.level}</span>
+                    </label>
+                    <input
+                      id="level"
+                      type="text"
+                      required
+                      list="nstc-levels"
+                      placeholder="如：主任委員、副主任委員、處長、駐組"
+                      value={form.level}
+                      onChange={updateField("level")}
+                      className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400"
+                    />
+                    <datalist id="nstc-levels">
+                      <option value="主任委員" />
+                      <option value="副主任委員" />
+                      <option value="處長／副處長" />
+                      <option value="科技組／駐外單位" />
+                      <option value="承辦人員" />
+                    </datalist>
+                  </div>
+                </div>
+
+                {/* 4. 希望預約的會議時間 */}
+                <div className="space-y-2">
+                  <label htmlFor="meetingTime" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                    <span>
+                      希望預約的會議時間<span className="text-amber-600 ml-1">*</span>
+                    </span>
+                    <span className="hidden sm:inline font-mono text-[11px] text-slate-500">{ENTRY_MAP.meetingTime}</span>
+                  </label>
+                  <input
+                    id="meetingTime"
+                    type="text"
+                    required
+                    placeholder="例如：2026/12/29 10:00–11:00（可提供 2–3 個備選時段）"
+                    value={form.meetingTime}
+                    onChange={updateField("meetingTime")}
+                    className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400"
+                  />
+                </div>
+
+                {/* 5. 拜會目的及欲討論議題 */}
+                <div className="space-y-2">
+                  <label htmlFor="agenda" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                    <span>
+                      拜會目的及欲討論議題<span className="text-amber-600 ml-1">*</span>
+                    </span>
+                    <span className="hidden sm:inline font-mono text-[11px] text-slate-500">{ENTRY_MAP.agenda}</span>
+                  </label>
+                  <textarea
+                    id="agenda"
+                    required
+                    rows="4"
+                    placeholder="請簡述拜會背景、核心議題與期望達成的合作目標"
+                    value={form.agenda}
+                    onChange={updateField("agenda")}
+                    className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400 leading-relaxed"
+                  />
+                </div>
+
+                {/* 6. 其他補充資訊 ／補充說明 */}
+                <div className="space-y-2">
+                  <label htmlFor="extraInfo" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                    <span>
+                      其他補充資訊 ／補充說明<span className="text-amber-600 ml-1">*</span>
+                    </span>
+                    <span className="hidden sm:inline font-mono text-[11px] text-slate-500">{ENTRY_MAP.extraInfo}</span>
+                  </label>
+                  <textarea
+                    id="extraInfo"
+                    required
+                    rows="3"
+                    placeholder="與會名單與職稱、簡報連結、口譯需求或設備需求"
+                    value={form.extraInfo}
+                    onChange={updateField("extraInfo")}
+                    className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400 leading-relaxed"
+                  />
+                </div>
+
+                {/* 7. 駐組評估意見 */}
+                <div className="space-y-2">
+                  <label htmlFor="evaluation" className="flex items-center justify-between text-sm font-medium text-slate-800">
+                    <span>
+                      駐組評估意見<span className="text-amber-600 ml-1">*</span>
+                    </span>
+                    <span className="hidden sm:inline font-mono text-[11px] text-slate-500">{ENTRY_MAP.evaluation}</span>
+                  </label>
+                  <textarea
+                    id="evaluation"
+                    required
+                    rows="3"
+                    placeholder="請填寫駐組評估意見、優先級建議或背景查核重點"
+                    value={form.evaluation}
+                    onChange={updateField("evaluation")}
+                    className="tech-input w-full rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-slate-400 leading-relaxed"
+                  />
+                </div>
+
+                {/* 將我的回應複本寄給我 */}
+                <label className="flex items-center gap-3 text-sm text-slate-700 cursor-pointer select-none pt-1">
+                  <input
+                    type="checkbox"
+                    checked={form.sendCopy}
+                    onChange={updateField("sendCopy")}
+                    className="w-4 h-4 rounded accent-blue-700"
+                  />
+                  <span>將我的回應複本寄給我。</span>
+                </label>
+
+                {feedback && (
+                  <div
+                    role="status"
+                    className={`rounded-xl p-4 border text-sm leading-relaxed ${
+                      feedback.type === "success"
+                        ? "bg-teal-50 border-teal-300 text-teal-900"
+                        : "bg-rose-50 border-rose-300 text-rose-900"
+                    }`}
+                  >
+                    <div className="font-mono text-xs font-semibold tracking-wider mb-1">
+                      {feedback.title}
+                    </div>
+                    <p>{feedback.message}</p>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex-1 py-3.5 px-6 rounded-xl font-semibold text-sm tracking-wider text-white bg-gradient-to-r from-blue-800 via-blue-600 to-teal-600 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 shadow-md shadow-blue-900/20"
+                  >
+                    {submitting ? "TRANSMITTING DATA..." : "提交拜會申請"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopySummary}
+                    className="py-3.5 px-4 rounded-xl text-sm font-medium text-blue-900 border border-blue-200 bg-blue-50/80 hover:bg-blue-100/80 transition"
+                  >
+                    {copied ? "已複製摘要" : "複製摘要"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="py-3.5 px-4 rounded-xl text-sm font-medium text-slate-700 border border-slate-300 bg-white/70 hover:bg-slate-100 transition"
+                  >
+                    清除表單
+                  </button>
+                </div>
+
+                {/* 頁尾說明 */}
+                <footer className="pt-4 border-t border-slate-200/90 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                  <span>請勿利用 Google 表單送出密碼。</span>
+                  <a
+                    href={VIEWFORM_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-700 hover:text-blue-900 font-medium underline underline-offset-4"
+                  >
+                    開啟原生 Google 表單
+                  </a>
+                </footer>
+              </form>
+            </section>
+          </main>
+        </>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
